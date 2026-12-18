@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meesho Cloud Processor</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      margin: 0;
+      padding: 14px;
+      background: #f3f4f6;
+      color: #111827;
+    }
+    .card {
+      max-width: 480px;
+      margin: 0 auto 14px auto;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    h1 { margin: 0 0 6px 0; font-size: 20px; color: #5b21b6; }
+    h2 { margin: 0 0 10px 0; font-size: 15px; color: #1f2937; }
+    .sub { font-size: 12px; color: #6b7280; margin-bottom: 12px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .badge.ok { background: #d1fae5; color: #065f46; }
+    .badge.warn { background: #fee2e2; color: #991b1b; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-top: 10px; }
+    input[type="text"], select, textarea, input[type="file"] {
+      width: 100%;
+      margin-top: 5px;
+      padding: 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+    }
+    textarea { min-height: 70px; resize: vertical; }
+    .zip-box {
+      margin-top: 12px;
+      padding: 12px;
+      border: 2px dashed #0284c7;
+      border-radius: 10px;
+      background: #e0f2fe;
+    }
+    .zip-box label { margin-top: 0; color: #0369a1; }
+    .toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding: 10px;
+      background: #ede9fe;
+      border-radius: 8px;
+    }
+    .toggle input { width: 18px; height: 18px; }
+    .toggle label { margin: 0; font-size: 13px; color: #4c1d95; }
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: #6d28d9;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: #0284c7; margin-top: 8px; padding: 10px; font-size: 13px; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .logs {
+      background: #111827;
+      color: #10b981;
+      font-family: monospace;
+      font-size: 11px;
+      padding: 10px;
+      border-radius: 8px;
+      max-height: 180px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Meesho Cloud Processor</h1>
+    <div class="sub">Mobile-friendly Railway panel — runs without a PC</div>
+    <span id="sessionBadge" class="badge warn">Checking session...</span>
+
+    <form id="claimForm">
+      <label for="issueMode">Issue Type (Return Reason)</label>
+      <select id="issueMode" name="issueMode">
+        <option value="wrong_return">1. I have received wrong return (3 Img + 1 Video)</option>
+        <option value="damaged_return">2. I have received damaged return (Blank Desc)</option>
+        <option value="not_received">3. I have not received my Return/RTO shipment (Blank Desc)</option>
+        <option value="missing_items">4. Item/s are missing in my return (Blank Desc)</option>
+        <option value="wrong_barcode_rto">5. I have received a wrong barcoded package in RTO (2 Img + 1 Video)</option>
+      </select>
+
+      <div class="zip-box">
+        <label for="files">Upload WhatsApp ZIP or Images + Video</label>
+        <input type="file" id="files" name="files" accept="image/*,video/*,.zip,application/zip" multiple required />
+      </div>
+
+      <label for="awb">AWB Number (Sub Order auto-fetched if empty)</label>
+      <input type="text" id="awb" name="awb" placeholder="e.g. VL0086333567834" />
+
+      <label for="subOrder">Sub Order Number (optional if AWB entered)</label>
+      <input type="text" id="subOrder" name="subOrder" placeholder="e.g. 361139130097115264_1" />
+
+      <label for="description">Description (Blank for Rows 2, 3 & 4)</label>
+      <textarea id="description" name="description">I have received wrong return</textarea>
+
+      <div class="toggle">
+        <input type="checkbox" id="autoSubmit" name="autoSubmit" checked />
+        <label for="autoSubmit">Auto-Submit (pauses if Description is blank)</label>
+      </div>
+
+      <button type="submit" id="submitBtn">Start Claim on Railway</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Live Logs</h2>
+    <div id="logs" class="logs">Waiting...</div>
+  </div>
+
+  <div class="card">
+    <h2>Meesho Session Setup (One-Time)</h2>
+    <div class="sub">Paste Playwright <code>storageState</code> JSON (cookies) exported from your logged-in Meesho browser session.</div>
+    <textarea id="sessionJson" placeholder='{"cookies": [...], "origins": []}'></textarea>
+    <button type="button" class="secondary" id="saveSessionBtn">Save Meesho Session</button>
+  </div>
+
+  <script>
+    const ISSUE_LABELS = {
+      wrong_return: 'I have received wrong return',
+      damaged_return: '',
+      not_received: '',
+      missing_items: '',
+      wrong_barcode_rto: 'I have received a wrong barcoded package in RTO'
+    };
+
+    const issueSelect = document.getElementById('issueMode');
+    const descInput = document.getElementById('description');
+    issueSelect.addEventListener('change', () => {
+      descInput.value = ISSUE_LABELS[issueSelect.value] ?? '';
+    });
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        const badge = document.getElementById('sessionBadge');
+        if (data.sessionSaved) {
+          badge.className = 'badge ok';
+          badge.textContent = 'Meesho Session: SAVED';
+        } else {
+          badge.className = 'badge warn';
+          badge.textContent = 'Meesho Session: NOT SAVED';
+        }
+        document.getElementById('logs').textContent = (data.logs || []).join('\n') || 'No logs yet.';
+      } catch (e) {}
+    }
+
+    document.getElementById('saveSessionBtn').addEventListener('click', async () => {
+      const raw = document.getElementById('sessionJson').value.trim();
+      if (!raw) return alert('Paste storageState JSON first.');
+      const res = await fetch('/api/save-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storageState: raw })
+      });
+      const data = await res.json();
+      alert(data.ok ? 'Session saved!' : 'Error: ' + data.error);
+      refreshStatus();
+    });
+
+    document.getElementById('claimForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.textContent = 'Processing on Railway...';
+
+      const fd = new FormData(e.target);
+      fd.set('autoSubmit', document.getElementById('autoSubmit').checked ? 'true' : 'false');
+
+      try {
+        const res = await fetch('/api/submit-claim', { method: 'POST', body: fd });
+        const data = await res.json();
+        document.getElementById('logs').textContent = (data.logs || []).join('\n');
+        alert(data.ok ? 'Claim finished!' : 'Error: ' + data.error);
+      } catch (err) {
+        alert('Request failed: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Start Claim on Railway';
+        refreshStatus();
+      }
+    });
+
+    refreshStatus();
+    setInterval(refreshStatus, 5000);
+  </script>
+</body>
+</html>
