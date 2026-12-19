@@ -303,6 +303,19 @@ app.post('/api/save-session', (req, res) => {
     if (!parsed || (!parsed.cookies && !parsed.origins)) {
       return res.status(400).json({ ok: false, error: 'Invalid storageState JSON. Must include cookies.' });
     }
+
+    // Auto-fix Cookie-Editor sameSite values for Playwright
+    if (Array.isArray(parsed.cookies)) {
+      parsed.cookies = parsed.cookies.map((c) => {
+        const s = String(c.sameSite || '').toLowerCase();
+        let sameSite = 'Lax';
+        if (s === 'strict') sameSite = 'Strict';
+        else if (s === 'none' || s === 'no_restriction') sameSite = 'None';
+        else if (s === 'lax') sameSite = 'Lax';
+        return { ...c, sameSite };
+      });
+    }
+
     fs.writeFileSync(SESSION_FILE, JSON.stringify(parsed, null, 2));
     addLog('Meesho session cookies saved successfully.');
     res.json({ ok: true });
